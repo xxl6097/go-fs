@@ -7,7 +7,7 @@ require (
 	github.com/kardianos/service v1.3.0
 	github.com/xxl6097/glog v0.1.96
 	github.com/xxl6097/go-service v0.7.87
-	github.com/xxl6097/gofs v0.1.25
+	github.com/xxl6097/gofs v0.1.26
 	go.uber.org/zap v1.28.0
 )
 
@@ -19,4 +19,4 @@ require (
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 )
 
-replace github.com/xxl6097/gofs => ../gofs
+//replace github.com/xxl6097/gofs => ../gofs
