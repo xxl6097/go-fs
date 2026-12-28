@@ -1,4 +1,4 @@
-.PHONY: all build test vet fmt run clean cross testdata uitest layout layout-sweep touch-sweep touch-modals cdp run-auth settings-check users-check users-deploy-check
+.PHONY: all build build-ohos test vet fmt run clean cross testdata uitest layout layout-sweep touch-sweep touch-modals cdp run-auth settings-check users-check users-deploy-check
 
 BINARY := gofs
 VERSION ?= $(shell git describe --tags --always 2>/dev/null || echo dev)
@@ -18,6 +18,12 @@ all: fmt vet test build
 build:
 	go build -trimpath -ldflags "-s -w" -o $(BINARY) .
 	@ls -lh $(BINARY)
+
+## build-ohos: 编译鸿蒙 PC (aarch64) 可执行文件并写入 .codesign 自签段
+##   产物在 dist/gfs_<version>_ohos_arm64；x86_64 用 ./build.sh ohos amd64
+build-ohos:
+	bash ./build.sh ohos
+	@ls -lh dist/*_ohos_arm64
 
 ## test: 运行全部测试
 test:

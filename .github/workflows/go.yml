@@ -10,6 +10,8 @@ jobs:
   goreleaser:
     #if: contains(github.event.head_commit.message, 'DEPLOY')  echo echo"github：${{ toJson(github) }}"
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: 代码检出
         uses: actions/checkout@v4
@@ -28,6 +30,8 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: '1.26'
+      - name: 运行测试
+        run: go test ./...
       - name: 使用脚本编译Golang程序
         run: |
           chmod +x ./build.sh
@@ -45,6 +49,30 @@ jobs:
           else
               echo "./pre_release_files不存在"
           fi
+      - name: 校验鸿蒙 PC 产物
+        run: |
+          set -euo pipefail
+          bin=$(ls ./release/packages/gfs_*_ohos_arm64)
+          echo "鸿蒙 PC 产物：${bin}"
+          desc=$(file -b "${bin}")
+          echo "${desc}"
+          case "${desc}" in
+            *"ELF 64-bit LSB executable, ARM aarch64"*) ;;
+            *) echo "鸿蒙产物不是 AArch64 ELF 可执行文件" >&2; exit 1 ;;
+          esac
+          case "${desc}" in
+            *"statically linked"*) ;;
+            *) echo "鸿蒙产物不是静态链接" >&2; exit 1 ;;
+          esac
+          segments=$(readelf -l "${bin}")
+          if grep -qE 'INTERP|DYNAMIC' <<<"${segments}"; then
+              echo "鸿蒙产物不应依赖动态链接器 / 动态段" >&2; exit 1
+          fi
+          sections=$(readelf -S "${bin}")
+          if ! grep -q '\.codesign' <<<"${sections}"; then
+              echo "鸿蒙产物缺少 .codesign 自签名段" >&2; exit 1
+          fi
+          ls -lh "${bin}"
       - name: 发布GitHub产物
         uses: goreleaser/goreleaser-action@v5
         with:

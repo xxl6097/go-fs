@@ -10,10 +10,16 @@ import (
 )
 
 func RunCfg(ctx context.Context, cfg *gofs.Config, gs igs.Service, stdout, stderr io.Writer) error {
-	srv, err := gofs.New(gofs.WithConfig(cfg),
-		gofs.WithUpgrader(NewUpgrader(gs)),
-		gofs.WithUninstaller(Uninstaller(gs)),
-		gofs.WithRestarter(Restarter(gs)))
+	opts := []gofs.Option{gofs.WithConfig(cfg)}
+	// gs 为 nil 表示前台命令行模式（没有安装成系统服务），此时没有
+	// 升级/卸载/重启的宿主实现，不注册对应入口，页面上也不会出现按钮。
+	if gs != nil {
+		opts = append(opts,
+			gofs.WithUpgrader(NewUpgrader(gs)),
+			gofs.WithUninstaller(Uninstaller(gs)),
+			gofs.WithRestarter(Restarter(gs)))
+	}
+	srv, err := gofs.New(opts...)
 	if err != nil {
 		return err
 	}

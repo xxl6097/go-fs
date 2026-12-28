@@ -65,7 +65,11 @@ func (m *GFSService) OnRun(service igs.Service) error {
 	m.gs = service
 	cfg, err := loadBuffer()
 	if err != nil {
-		return err
+		// 内嵌配置区还是占位符（go-service 的 install 流程没跑过），
+		// 例如在没有服务管理器的鸿蒙 PC 上直接 `gfs r`：
+		// 退回前台命令行模式，参数取 r/run 之后的部分。
+		z.L().Sugar().Debugf("未找到已写入的内嵌配置，以前台命令行模式运行: %v", err)
+		return RunForeground(foregroundArgs())
 	}
 	if checkDir(cfg.ServePath) {
 		return boot(cfg, service)

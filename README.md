@@ -1151,6 +1151,32 @@ make touch-sweep        # 同样是断点扫描，但按触摸设备校验
 make touch-modals       # 编辑器 / 操作菜单 / 服务设置面板的触摸可用性
 ```
 
+### 鸿蒙 PC（HarmonyOS PC）
+
+```bash
+./build.sh ohos          # 输出 dist/gfs_<version>_ohos_arm64（aarch64，已自签名）
+./build.sh ohos amd64    # 可选：x86_64 版本
+make build-ohos          # 等价于 ./build.sh ohos
+```
+
+产物是纯 Go 静态 ELF（`GOOS=linux CGO_ENABLED=0`），末尾带 4096 字节对齐的
+`.codesign` 自签名段——鸿蒙内核对未签名 ELF 会直接拒绝执行
+（`Permission denied` / rc=126）。自签名由仓库内置的 `cmd/ohossign`
+完成，不依赖 DevEco Studio 或 Java（产物也能被 SDK 的
+`binary-sign-tool display-sign` 识别为自签）。发布流水线
+（`./build.sh github <version>`）会自动包含这个目标。
+
+在鸿蒙 PC 上运行时，程序通过 `uname(2)` 识别出 HarmonyOS，跳过 go-service
+的安装/服务菜单，直接按 gofs 命令行语义前台运行（无 systemd 依赖）：
+
+```bash
+./gfs_v0.1.46_ohos_arm64                    # 只读服务当前目录，0.0.0.0:5000
+./gfs_v0.1.46_ohos_arm64 -A /path/to/dir    # 开放全部操作
+./gfs_v0.1.46_ohos_arm64 -a admin:123@/:rw -A /path/to/dir
+./gfs_v0.1.46_ohos_arm64 r -A /path/to/dir  # 兼容 r/run 启动方式
+```
+
+
 ### 前端 UI 测试
 
 后端集成测试覆盖不到「页面上的按钮到底出没出现」这类问题，

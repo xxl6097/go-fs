@@ -1,7 +1,7 @@
 #!/bin/bash
 module=$(grep "module" go.mod | cut -d ' ' -f 2)
 #options=("windows:amd64" "windows:arm64" "linux:amd64" "linux:arm64" "linux:arm:7" "linux:arm:5" "linux:mips64" "linux:mips64le" "linux:mips:softfloat" "linux:mipsle:softfloat" "linux:riscv64" "linux:loong64" "darwin:amd64" "darwin:arm64" "freebsd:amd64" "android:arm64")
-options=("linux:amd64" "linux:arm64" "windows:amd64" "darwin:arm64")
+options=("linux:amd64" "linux:arm64" "windows:amd64" "darwin:arm64" "ohos:arm64")
 version=$(git tag -l "v[0-99]*.[0-99]*.[0-99]*" --sort=-creatordate | head -n 1)
 versionDir="$module/pkg"
 #appname="tc-agent"
@@ -78,6 +78,18 @@ func Version() string {
 EOF
 }
 
+# 为鸿蒙 PC 的可执行文件写入 .codesign 自签段。
+# 鸿蒙内核只允许带代码签名的 ELF 执行，未签名的会 Permission denied / rc=126。
+function ohosSign() {
+  local file=$1
+  if [ ! -f "${file}" ]; then
+    echo "鸿蒙签名失败：文件不存在 ${file}" >&2
+    return 1
+  fi
+  printf "sign ：%-7s %-8s ==> %s (.codesign)\n" ohos self-sign "${file}"
+  go run ./cmd/ohossign sign -inFile "${file}" -outFile "${file}" -selfSign 1
+}
+
 # shellcheck disable=SC2120
 function buildgo() {
   echo "=====$1,$2,$3,$4,$5,$6"
@@ -90,6 +102,12 @@ function buildgo() {
   extra=$7
   dstFilePath=${builddir}/${appname}_${version}_${os}_${arch}
   flags='';
+  # 标准 Go 没有 openharmony 这个 GOOS：鸿蒙 PC 兼容 Linux ABI，用 GOOS=linux
+  # 编出纯 Go 静态 ELF，再写入 .codesign 自签段即可在真机上执行。
+  goos=${os}
+  if [ "${os}" = "ohos" ]; then
+    goos=linux
+  fi
   if [ "${os}" = "linux" ] && [ "${arch}" = "arm" ] && [ "${extra}" != "" ] ; then
     if [ "${extra}" = "7" ]; then
       flags=GOARM=7;
@@ -111,14 +129,17 @@ function buildgo() {
 
   filename=$(basename "$dstFilePath")
   binName="-X '${versionDir}.BinName=${filename}'"
-  #echo "--->env CGO_ENABLED=0 GOOS=${os} GOARCH=${arch} ${flags} go build -trimpath -ldflags "$ldflags $binName -linkmode internal" -o ${dstFilePath} ${appdir}"
-  #env CGO_ENABLED=0 GOOS=${os} GOARCH=${arch} ${flags} go build -trimpath -ldflags "$ldflags $binName -linkmode internal" -o ${dstFilePath} ${appdir}
+  #echo "--->env CGO_ENABLED=0 GOOS=${goos} GOARCH=${arch} ${flags} go build -trimpath -ldflags "$ldflags $binName -linkmode internal" -o ${dstFilePath} ${appdir}"
+  #env CGO_ENABLED=0 GOOS=${goos} GOARCH=${arch} ${flags} go build -trimpath -ldflags "$ldflags $binName -linkmode internal" -o ${dstFilePath} ${appdir}
   if [ "$isGarble" = "yes" ]; then
-    env CGO_ENABLED=0 GOOS=${os} GOARCH=${arch} ${flags} garble -literals -tiny -seed=random build -trimpath -ldflags "$ldflags $binName -linkmode internal -buildid=" -buildvcs=false -o ${dstFilePath} ${appdir}
+    env CGO_ENABLED=0 GOOS=${goos} GOARCH=${arch} ${flags} garble -literals -tiny -seed=random build -trimpath -ldflags "$ldflags $binName -linkmode internal -buildid=" -buildvcs=false -o ${dstFilePath} ${appdir} || return 1
   else
-    env CGO_ENABLED=0 GOOS=${os} GOARCH=${arch} ${flags} go build -trimpath -ldflags "$ldflags $binName -linkmode internal" -o ${dstFilePath} ${appdir}
+    env CGO_ENABLED=0 GOOS=${goos} GOARCH=${arch} ${flags} go build -trimpath -ldflags "$ldflags $binName -linkmode internal" -o ${dstFilePath} ${appdir} || return 1
   fi
-  #env CGO_ENABLED=0 GOOS=${os} GOARCH=${arch} ${flags} garble -literals -tiny -seed=random build -trimpath -ldflags "$ldflags $binName -linkmode internal -buildid=" -buildvcs=false -o ${dstFilePath} ${appdir}
+  #env CGO_ENABLED=0 GOOS=${goos} GOARCH=${arch} ${flags} garble -literals -tiny -seed=random build -trimpath -ldflags "$ldflags $binName -linkmode internal -buildid=" -buildvcs=false -o ${dstFilePath} ${appdir}
+  if [ "${os}" = "ohos" ]; then
+    ohosSign ${dstFilePath} || return 1
+  fi;
   if [ "${os}" = "windows" ] ; then
     if [ "${arch}" = "amd64" ]; then
         rm -rf ${appdir}/resource.syso
@@ -168,7 +189,7 @@ function buildAll() {
   ldflags=$(buildLdflags $appname $disname $describe)
   for arch in "${options[@]}"; do
       IFS=":" read -r os arch extra <<< "$arch"
-      buildgo $builddir $appname $version $appdir $os $arch $extra
+      buildgo $builddir $appname $version $appdir $os $arch $extra || return 1
   done
   #wait
 }
@@ -402,14 +423,31 @@ function build_start() {
   buildInstaller
 }
 
+# 单独编译鸿蒙 PC 可执行文件（输出到 ./dist）：
+#   ./build.sh ohos          # aarch64（鸿蒙 PC 真机）
+#   ./build.sh ohos amd64    # x86_64
+function buildOhos() {
+  local arch=${1:-arm64}
+  local builddir="./dist"
+  local appdir="./cmd/app"
+  local disname="${appname}应用程序"
+  local describe="一款基于GO语言的服务安装程序"
+  mkdir -p ${builddir}
+  ldflags=$(buildLdflags $appname "$disname" "$describe")
+  buildgo ${builddir} ${appname} "${version}" ${appdir} ohos "${arch}"
+}
+
 function bootstrap() {
   #printf "\033[1;31m%-10s\033[0m\n" "Error"  # 红色加粗文本
-  if [ $# -ge 2 ] && [ -n "$2" ]; then
+  local target=$1
+  local arg2=$2
+  if [ "${target}" = "github" ] && [ $# -ge 2 ] && [ -n "$2" ]; then
     version=$2
   fi
   writeVersionGoFile
-  case $1 in
+  case "${target}" in
   github) (githubActions) ;;
+  ohos|harmony) (buildOhos "${arg2:-arm64}") ;;
     *) (build_start)  ;;
   esac
 }
