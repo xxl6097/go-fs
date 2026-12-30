@@ -7,7 +7,6 @@ import (
 
 	_ "github.com/xxl6097/gfs/cmd/app/buffer"
 	"github.com/xxl6097/gfs/cmd/app/service"
-	"github.com/xxl6097/gfs/internal/ohos"
 	"github.com/xxl6097/gfs/pkg"
 	"github.com/xxl6097/glog/pkg/z"
 	"github.com/xxl6097/go-service/pkg/gs"
@@ -15,13 +14,13 @@ import (
 )
 
 func main() {
-	if ohos.IsHarmonyOS() {
-		if err := runHarmonyOS(os.Args[1:]); err != nil {
-			fmt.Fprintf(os.Stderr, "gfs: %v\n", err)
-			os.Exit(1)
-		}
-		return
-	}
+	// if ohos.IsHarmonyOS() {
+	// 	if err := runHarmonyOS(os.Args[1:]); err != nil {
+	// 		fmt.Fprintf(os.Stderr, "gfs: %v\n", err)
+	// 		os.Exit(1)
+	// 	}
+	// 	return
+	// }
 	err := gs.Run(&service.GFSService{})
 	z.L().Debug("程序结束", zap.Error(err))
 }
